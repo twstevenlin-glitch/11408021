@@ -1,0 +1,771 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>簡易跑跑薑餅人 (Simple Cookie Run)</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #333;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            touch-action: none; /* 防止手機上的縮放和滾動 */
+        }
+
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background: linear-gradient(to bottom, #FF9A9E, #FECFEF);
+        }
+
+        canvas {
+            box-shadow: 0 0 20px rgba(0,0,0,0.2);
+            background: transparent;
+        }
+
+        /* UI 覆蓋層 */
+        .ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+
+        .hud {
+            padding: 20px;
+            display: flex;
+            justify-content: space-between;
+            font-size: 24px;
+            font-weight: bold;
+            color: #fff;
+            text-shadow: 2px 2px 0px #FF5E62;
+        }
+
+        .controls-hint {
+            text-align: center;
+            padding-bottom: 20px;
+            color: rgba(255, 255, 255, 0.8);
+            font-size: 14px;
+        }
+
+        /* 遊戲選單畫面 */
+        #menu-screen, #game-over-screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.6);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            pointer-events: auto;
+            backdrop-filter: blur(4px);
+            z-index: 10;
+        }
+
+        h1 {
+            color: #fff;
+            font-size: 48px;
+            margin-bottom: 10px;
+            text-shadow: 3px 3px 0px #FF5E62;
+            text-align: center;
+        }
+
+        .btn {
+            background: #FF5E62;
+            color: white;
+            border: none;
+            padding: 15px 40px;
+            font-size: 24px;
+            border-radius: 50px;
+            cursor: pointer;
+            box-shadow: 0 5px 0 #D9383C;
+            transition: transform 0.1s;
+            margin-top: 20px;
+            font-family: inherit;
+            font-weight: bold;
+        }
+
+        .btn:active {
+            transform: translateY(5px);
+            box-shadow: 0 0 0 #D9383C;
+        }
+
+        .score-display {
+            font-size: 60px;
+            color: #FFD700;
+            text-shadow: 2px 2px 0 #d35400;
+            margin: 20px 0;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        /* 手機控制按鈕 (僅在小螢幕顯示) */
+        #mobile-controls {
+            display: none;
+            position: absolute;
+            bottom: 20px;
+            width: 100%;
+            justify-content: space-between;
+            padding: 0 40px;
+            box-sizing: border-box;
+            pointer-events: auto;
+        }
+
+        @media (max-width: 768px) {
+            #mobile-controls {
+                display: flex;
+            }
+            .controls-hint {
+                display: none;
+            }
+            h1 { font-size: 32px; }
+        }
+
+        .mob-btn {
+            width: 80px;
+            height: 80px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.3);
+            border: 2px solid white;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 30px;
+            color: white;
+            user-select: none;
+        }
+        .mob-btn:active {
+            background: rgba(255, 255, 255, 0.6);
+        }
+
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <canvas id="gameCanvas"></canvas>
+    
+    <div class="ui-layer">
+        <div class="hud">
+            <div id="score-text">SCORE: 0</div>
+            <div id="distance-text">0 m</div>
+        </div>
+        <div class="controls-hint">
+            電腦：[↑/空白鍵] 跳躍 (可二段跳) • [↓] 滑行<br>
+            手機：點擊左側滑行 • 點擊右側跳躍
+        </div>
+    </div>
+
+    <!-- 手機控制區 -->
+    <div id="mobile-controls">
+        <div class="mob-btn" id="btn-slide" ontouchstart="event.preventDefault()">Slide</div>
+        <div class="mob-btn" id="btn-jump" ontouchstart="event.preventDefault()">Jump</div>
+    </div>
+
+    <!-- 主選單 -->
+    <div id="menu-screen">
+        <h1>跑跑薑餅人<br><span style="font-size:0.5em; color:#FFE5E5">簡易版</span></h1>
+        <p style="color:white; margin-bottom: 30px;">躲避餐叉，收集果凍！</p>
+        <button class="btn" onclick="startGame()">開始奔跑</button>
+    </div>
+
+    <!-- 遊戲結束畫面 -->
+    <div id="game-over-screen" class="hidden">
+        <h1>遊戲結束</h1>
+        <div style="color:white">本次得分</div>
+        <div class="score-display" id="final-score">0</div>
+        <button class="btn" onclick="resetGame()">再跑一次</button>
+    </div>
+</div>
+
+<script>
+    // --- 遊戲設定與變數 ---
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    
+    let animationFrameId;
+    let lastTime = 0;
+    let gameSpeed = 5;
+    let score = 0;
+    let distance = 0;
+    let isGameOver = false;
+    let isPlaying = false;
+    
+    // 遊戲物理常數
+    const GRAVITY = 0.6;
+    const JUMP_FORCE = -12;
+    const DOUBLE_JUMP_FORCE = -10;
+    const GROUND_HEIGHT = 100; // 地面距離底部的高度
+
+    // 視窗大小管理
+    let w, h;
+    function resize() {
+        w = canvas.width = window.innerWidth;
+        h = canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    // 輸入狀態
+    const keys = {
+        up: false,
+        down: false
+    };
+
+    // --- 類別定義 ---
+
+    // 薑餅人
+    class Cookie {
+        constructor() {
+            this.width = 50;
+            this.height = 70;
+            this.normalHeight = 70;
+            this.slideHeight = 35; // 滑行時高度減半
+            this.x = 100;
+            this.y = h - GROUND_HEIGHT - this.height;
+            this.dy = 0;
+            this.jumpCount = 0;
+            this.isGrounded = true;
+            this.isSliding = false;
+            this.runFrame = 0;
+            this.rotation = 0;
+        }
+
+        update() {
+            // 跳躍邏輯
+            if (keys.up) {
+                if (this.isGrounded) {
+                    this.jump(JUMP_FORCE);
+                    this.isGrounded = false;
+                    keys.up = false; // 消耗按鍵輸入
+                } else if (this.jumpCount < 2) {
+                    this.jump(DOUBLE_JUMP_FORCE);
+                    this.rotation = 0; // 重置旋轉動畫
+                    keys.up = false;
+                }
+            }
+
+            // 滑行邏輯
+            if (keys.down && this.isGrounded) {
+                this.isSliding = true;
+                this.height = this.slideHeight;
+            } else {
+                this.isSliding = false;
+                this.height = this.normalHeight;
+            }
+
+            // 物理重力
+            this.dy += GRAVITY;
+            this.y += this.dy;
+
+            // 地面碰撞
+            if (this.y + this.height > h - GROUND_HEIGHT) {
+                this.y = h - GROUND_HEIGHT - this.height;
+                this.dy = 0;
+                this.isGrounded = true;
+                this.jumpCount = 0;
+                this.rotation = 0;
+            }
+
+            // 跑步動畫幀
+            if (this.isGrounded) {
+                this.runFrame += 0.2;
+            } else {
+                // 跳躍旋轉效果
+                this.rotation += 0.1; 
+            }
+        }
+
+        jump(force) {
+            this.dy = force;
+            this.jumpCount++;
+            createParticles(this.x + this.width/2, this.y + this.height, 5, '#FFF');
+        }
+
+        draw() {
+            ctx.save();
+            // 移動畫布原點到角色中心以便旋轉
+            let centerX = this.x + this.width / 2;
+            let centerY = this.y + this.height / 2;
+            
+            // 如果在滑行，位置稍微向下調整，因為高度變矮了
+            if(this.isSliding) centerY = (h - GROUND_HEIGHT) - this.height/2;
+
+            ctx.translate(centerX, centerY);
+            
+            // 跳躍時旋轉
+            if (!this.isGrounded && !this.isSliding) {
+                ctx.rotate(this.rotation);
+            }
+            // 滑行時稍微傾斜
+            if (this.isSliding) {
+                ctx.rotate(-0.2); // 頭向前傾
+            }
+
+            // 繪製身體 (薑餅色)
+            ctx.fillStyle = '#CD853F'; 
+            
+            // 根據是否滑行改變繪製形狀
+            if (this.isSliding) {
+                // 滑行姿勢 (橫向)
+                drawRoundedRect(ctx, -35, -15, 70, 30, 15);
+                // 頭部
+                ctx.beginPath();
+                ctx.arc(35, -5, 15, 0, Math.PI * 2);
+                ctx.fill();
+                // 表情
+                ctx.fillStyle = 'white';
+                ctx.beginPath(); ctx.arc(40, -8, 3, 0, Math.PI*2); ctx.fill(); // 眼
+                ctx.strokeStyle = 'white'; ctx.lineWidth = 2;
+                ctx.beginPath(); ctx.moveTo(40, 0); ctx.lineTo(30, 0); ctx.stroke(); // 嘴
+            } else {
+                // 跑步/跳躍姿勢
+                // 身體
+                drawRoundedRect(ctx, -15, -20, 30, 45, 10);
+                // 頭部
+                ctx.beginPath();
+                ctx.arc(0, -30, 18, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // 臉部
+                ctx.fillStyle = 'white';
+                ctx.beginPath(); ctx.arc(5, -33, 3, 0, Math.PI*2); ctx.fill(); // 右眼
+                ctx.beginPath(); ctx.arc(-5, -33, 3, 0, Math.PI*2); ctx.fill(); // 左眼
+                
+                // 嘴巴 (微笑)
+                ctx.beginPath();
+                ctx.arc(0, -28, 5, 0, Math.PI, false);
+                ctx.stroke();
+
+                // 紐扣
+                ctx.fillStyle = '#FFF';
+                ctx.beginPath(); ctx.arc(0, -10, 3, 0, Math.PI*2); ctx.fill();
+                ctx.beginPath(); ctx.arc(0, 5, 3, 0, Math.PI*2); ctx.fill();
+
+                // 手腳動畫
+                ctx.strokeStyle = '#CD853F';
+                ctx.lineWidth = 10;
+                ctx.lineCap = 'round';
+                
+                const swing = Math.sin(this.runFrame) * 15;
+                const swing2 = Math.cos(this.runFrame) * 15;
+
+                // 手
+                ctx.beginPath(); ctx.moveTo(10, -10); ctx.lineTo(25, -5 + swing2); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(-10, -10); ctx.lineTo(-25, -5 - swing2); ctx.stroke();
+
+                // 腳
+                ctx.beginPath(); ctx.moveTo(5, 20); ctx.lineTo(10 + swing, 35); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(-5, 20); ctx.lineTo(-10 - swing, 35); ctx.stroke();
+            }
+
+            ctx.restore();
+        }
+        
+        getBounds() {
+            // 稍微縮小碰撞箱以增加容錯率
+            return {
+                x: this.x + 10,
+                y: this.y + 10,
+                width: this.width - 20,
+                height: this.height - 20
+            };
+        }
+    }
+
+    // 障礙物
+    class Obstacle {
+        constructor(type) {
+            this.w = 40;
+            this.h = 40;
+            this.x = w;
+            this.type = type; // 0: 地面 (叉子), 1: 空中 (吊牌)
+            this.markedForDeletion = false;
+
+            if (this.type === 0) {
+                this.y = h - GROUND_HEIGHT - this.h + 10; // 地面障礙
+            } else {
+                this.y = h - GROUND_HEIGHT - 130; // 空中障礙 (需要滑行)
+            }
+        }
+
+        update() {
+            this.x -= gameSpeed;
+            if (this.x < -this.w) this.markedForDeletion = true;
+        }
+
+        draw() {
+            ctx.fillStyle = '#555';
+            if (this.type === 0) {
+                // 繪製叉子
+                ctx.fillStyle = '#C0C0C0';
+                ctx.fillRect(this.x + 15, this.y, 10, 40); // 柄
+                // 叉頭
+                ctx.beginPath();
+                ctx.moveTo(this.x, this.y);
+                ctx.lineTo(this.x + 40, this.y);
+                ctx.lineTo(this.x + 20, this.y + 20);
+                ctx.fill();
+                // 尖端 (危險感)
+                ctx.fillStyle = '#FF4444';
+                ctx.beginPath(); ctx.moveTo(this.x, this.y); ctx.lineTo(this.x+10, this.y-20); ctx.lineTo(this.x+20, this.y); ctx.fill();
+                ctx.beginPath(); ctx.moveTo(this.x+20, this.y); ctx.lineTo(this.x+30, this.y-20); ctx.lineTo(this.x+40, this.y); ctx.fill();
+            } else {
+                // 繪製懸掛障礙
+                ctx.fillStyle = '#8B4513';
+                ctx.fillRect(this.x, this.y, this.w, this.h);
+                // 繩子
+                ctx.strokeStyle = '#333';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(this.x + this.w/2, 0);
+                ctx.lineTo(this.x + this.w/2, this.y);
+                ctx.stroke();
+                // 文字
+                ctx.fillStyle = '#FFF';
+                ctx.font = '20px Arial';
+                ctx.fillText('!', this.x + 15, this.y + 28);
+            }
+        }
+        
+        getBounds() {
+            return {
+                x: this.x + 5,
+                y: this.y + 5,
+                width: this.w - 10,
+                height: this.h - 10
+            };
+        }
+    }
+
+    // 收集物 (果凍)
+    class Jelly {
+        constructor() {
+            this.radius = 15;
+            this.x = w;
+            // 隨機高度: 0 (低), 1 (中), 2 (高)
+            const heightLevel = Math.floor(Math.random() * 3);
+            if (heightLevel === 0) this.y = h - GROUND_HEIGHT - 30;
+            else if (heightLevel === 1) this.y = h - GROUND_HEIGHT - 90;
+            else this.y = h - GROUND_HEIGHT - 160;
+
+            this.markedForDeletion = false;
+            // 顏色
+            const colors = ['#FF69B4', '#FFFF00', '#00FFFF', '#7CFC00'];
+            this.color = colors[Math.floor(Math.random() * colors.length)];
+            this.floatOffset = Math.random() * Math.PI * 2;
+        }
+
+        update() {
+            this.x -= gameSpeed;
+            // 浮動效果
+            this.floatOffset += 0.1;
+            
+            if (this.x < -this.radius * 2) this.markedForDeletion = true;
+        }
+
+        draw() {
+            let floatY = Math.sin(this.floatOffset) * 5;
+            ctx.fillStyle = this.color;
+            ctx.shadowBlur = 10;
+            ctx.shadowColor = this.color;
+            ctx.beginPath();
+            ctx.arc(this.x, this.y + floatY, this.radius, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.shadowBlur = 0;
+            
+            // 亮點
+            ctx.fillStyle = 'rgba(255,255,255,0.7)';
+            ctx.beginPath();
+            ctx.arc(this.x - 5, this.y + floatY - 5, 5, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        
+        getBounds() {
+            return {
+                x: this.x - this.radius,
+                y: this.y - this.radius + Math.sin(this.floatOffset) * 5,
+                width: this.radius * 2,
+                height: this.radius * 2
+            };
+        }
+    }
+
+    // 粒子效果
+    class Particle {
+        constructor(x, y, color) {
+            this.x = x;
+            this.y = y;
+            this.size = Math.random() * 5 + 2;
+            this.speedX = Math.random() * 4 - 2;
+            this.speedY = Math.random() * 4 - 2;
+            this.color = color;
+            this.life = 1.0;
+        }
+        update() {
+            this.x += this.speedX;
+            this.y += this.speedY;
+            this.life -= 0.05;
+        }
+        draw() {
+            ctx.globalAlpha = this.life;
+            ctx.fillStyle = this.color;
+            ctx.beginPath();
+            ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.globalAlpha = 1.0;
+        }
+    }
+
+    // --- 全局遊戲變數 ---
+    let player;
+    let obstacles = [];
+    let jellies = [];
+    let particles = [];
+    let obstacleTimer = 0;
+    let jellyTimer = 0;
+    let bgOffset = 0;
+
+    // --- 輔助函式 ---
+    function drawRoundedRect(ctx, x, y, w, h, r) {
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.lineTo(x + w - r, y);
+        ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+        ctx.lineTo(x + w, y + h - r);
+        ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+        ctx.lineTo(x + r, y + h);
+        ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+        ctx.lineTo(x, y + r);
+        ctx.quadraticCurveTo(x, y, x + r, y);
+        ctx.closePath();
+        ctx.fill();
+    }
+
+    function createParticles(x, y, count, color) {
+        for(let i=0; i<count; i++) {
+            particles.push(new Particle(x, y, color));
+        }
+    }
+
+    function checkCollision(rect1, rect2) {
+        return (rect1.x < rect2.x + rect2.width &&
+                rect1.x + rect1.width > rect2.x &&
+                rect1.y < rect2.y + rect2.height &&
+                rect1.y + rect1.height > rect2.y);
+    }
+
+    // --- 遊戲循環 ---
+    function startGame() {
+        document.getElementById('menu-screen').classList.add('hidden');
+        document.getElementById('game-over-screen').classList.add('hidden');
+        resetGameVars();
+        resize(); // 確保開始時尺寸正確
+        isPlaying = true;
+        gameLoop();
+    }
+
+    function resetGameVars() {
+        player = new Cookie();
+        obstacles = [];
+        jellies = [];
+        particles = [];
+        score = 0;
+        distance = 0;
+        gameSpeed = 6;
+        obstacleTimer = 0;
+        jellyTimer = 0;
+        isGameOver = false;
+        
+        document.getElementById('score-text').innerText = "SCORE: 0";
+        document.getElementById('distance-text').innerText = "0 m";
+    }
+
+    function resetGame() {
+        startGame();
+    }
+
+    function gameOver() {
+        isGameOver = true;
+        isPlaying = false;
+        document.getElementById('final-score').innerText = Math.floor(score + distance);
+        document.getElementById('game-over-screen').classList.remove('hidden');
+        cancelAnimationFrame(animationFrameId);
+    }
+
+    function gameLoop(timestamp) {
+        if (!isPlaying) return;
+
+        const deltaTime = timestamp - lastTime;
+        lastTime = timestamp;
+
+        ctx.clearRect(0, 0, w, h);
+
+        // 1. 繪製背景 (視差滾動)
+        bgOffset -= gameSpeed * 0.2;
+        if (bgOffset < -w) bgOffset = 0;
+        
+        // 遠景 - 雲
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
+        for(let i=0; i<5; i++) {
+            let cloudX = ((i * 300) + bgOffset) % (w + 400);
+            if(cloudX < -200) cloudX += w + 400;
+            ctx.beginPath();
+            ctx.arc(cloudX, 100 + (i%2)*50, 60, 0, Math.PI*2);
+            ctx.arc(cloudX+50, 100 + (i%2)*50, 80, 0, Math.PI*2);
+            ctx.arc(cloudX+100, 100 + (i%2)*50, 60, 0, Math.PI*2);
+            ctx.fill();
+        }
+
+        // 地面裝飾
+        ctx.fillStyle = '#6d4c41'; // 巧克力色地面
+        ctx.fillRect(0, h - GROUND_HEIGHT, w, GROUND_HEIGHT);
+        
+        // 地面紋路
+        ctx.fillStyle = '#5d4037';
+        let groundStripe = (-distance * gameSpeed) % 100;
+        for (let i = groundStripe; i < w; i += 100) {
+            ctx.fillRect(i, h - GROUND_HEIGHT, 50, GROUND_HEIGHT);
+        }
+        
+        // 地面頂部的糖霜
+        ctx.fillStyle = '#FFF';
+        ctx.fillRect(0, h - GROUND_HEIGHT, w, 10);
+
+
+        // 2. 生成物件
+        obstacleTimer++;
+        jellyTimer++;
+        distance += 0.1;
+        
+        // 難度隨距離增加
+        let spawnRate = Math.max(60, 120 - Math.floor(distance/50));
+        
+        if (obstacleTimer > spawnRate) {
+            // 隨機決定障礙物類型
+            // 避免不可逾越的組合 (這裡簡單隨機)
+            let type = Math.random() < 0.6 ? 0 : 1;
+            obstacles.push(new Obstacle(type));
+            obstacleTimer = 0;
+        }
+
+        if (jellyTimer > 30) {
+            if (Math.random() > 0.3) { // 70% 機率生成果凍
+                jellies.push(new Jelly());
+            }
+            jellyTimer = 0;
+        }
+
+        // 3. 更新與繪製物件
+        
+        // 果凍
+        jellies.forEach((jelly, index) => {
+            jelly.update();
+            jelly.draw();
+            
+            if (checkCollision(player.getBounds(), jelly.getBounds())) {
+                score += 100;
+                jelly.markedForDeletion = true;
+                createParticles(jelly.x, jelly.y, 5, jelly.color);
+                
+                // 分數動畫效果 (簡單文字更新)
+                const scoreEl = document.getElementById('score-text');
+                scoreEl.style.transform = "scale(1.2)";
+                setTimeout(() => scoreEl.style.transform = "scale(1)", 100);
+            }
+        });
+
+        // 障礙物
+        obstacles.forEach((obs, index) => {
+            obs.update();
+            obs.draw();
+
+            if (checkCollision(player.getBounds(), obs.getBounds())) {
+                createParticles(player.x, player.y, 20, '#CD853F'); // 碎掉的餅乾
+                gameOver();
+            }
+        });
+
+        // 清理消失的物件
+        obstacles = obstacles.filter(o => !o.markedForDeletion);
+        jellies = jellies.filter(j => !j.markedForDeletion);
+
+        // 4. 玩家更新與繪製
+        player.update();
+        player.draw();
+
+        // 5. 粒子特效
+        particles.forEach((p, index) => {
+            p.update();
+            p.draw();
+            if (p.life <= 0) particles.splice(index, 1);
+        });
+
+        // 6. UI 更新
+        document.getElementById('score-text').innerText = `SCORE: ${Math.floor(score)}`;
+        document.getElementById('distance-text').innerText = `${Math.floor(distance)} m`;
+        
+        gameSpeed = 6 + (distance / 500); // 隨距離緩慢加速
+
+        if (!isGameOver) {
+            animationFrameId = requestAnimationFrame(gameLoop);
+        }
+    }
+
+    // --- 輸入事件監聽 ---
+
+    // 鍵盤
+    window.addEventListener('keydown', e => {
+        if (e.code === 'Space' || e.code === 'ArrowUp') {
+            keys.up = true;
+        }
+        if (e.code === 'ArrowDown') {
+            keys.down = true;
+        }
+    });
+
+    window.addEventListener('keyup', e => {
+        if (e.code === 'Space' || e.code === 'ArrowUp') {
+            keys.up = false;
+        }
+        if (e.code === 'ArrowDown') {
+            keys.down = false;
+        }
+    });
+
+    // 觸控 (手機版)
+    const btnJump = document.getElementById('btn-jump');
+    const btnSlide = document.getElementById('btn-slide');
+
+    btnJump.addEventListener('touchstart', (e) => { e.preventDefault(); keys.up = true; });
+    btnJump.addEventListener('touchend', (e) => { e.preventDefault(); keys.up = false; });
+    
+    btnSlide.addEventListener('touchstart', (e) => { e.preventDefault(); keys.down = true; });
+    btnSlide.addEventListener('touchend', (e) => { e.preventDefault(); keys.down = false; });
+
+    // 初始化背景
+    resize();
+    
+    // 預先繪製一幀背景
+    ctx.fillStyle = '#6d4c41';
+    ctx.fillRect(0, h - GROUND_HEIGHT, w, GROUND_HEIGHT);
+
+</script>
+</body>
+</html>
